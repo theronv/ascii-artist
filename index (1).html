@@ -1,0 +1,823 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <meta name="theme-color" content="#0a0a0a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="ASCII Artisan" />
+  <meta name="description" content="Transform any prompt into stunning ASCII art using AI" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
+  <title>ASCII Artisan</title>
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@300;400;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #080808;
+      --surface: #0f0f0f;
+      --surface2: #161616;
+      --amber: #ffb347;
+      --amber-dim: #c97d1a;
+      --amber-glow: rgba(255, 179, 71, 0.15);
+      --amber-glow2: rgba(255, 179, 71, 0.05);
+      --green: #39ff14;
+      --red: #ff3f3f;
+      --text: #e8d5b0;
+      --text-dim: #7a6845;
+      --border: #2a1f0e;
+      --scanline: rgba(0,0,0,0.4);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Rajdhani', sans-serif;
+      overflow-x: hidden;
+    }
+
+    /* CRT scanlines overlay */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background: repeating-linear-gradient(
+        0deg,
+        transparent,
+        transparent 2px,
+        var(--scanline) 2px,
+        var(--scanline) 4px
+      );
+      pointer-events: none;
+      z-index: 1000;
+      opacity: 0.3;
+    }
+
+    /* Noise texture */
+    body::after {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.05'/%3E%3C/svg%3E");
+      pointer-events: none;
+      z-index: 999;
+      opacity: 0.4;
+    }
+
+    .app {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      max-width: 680px;
+      margin: 0 auto;
+      padding: 0 16px;
+      position: relative;
+    }
+
+    /* ── HEADER ── */
+    header {
+      padding: 28px 0 16px;
+      text-align: center;
+      position: relative;
+    }
+
+    .logo-mark {
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 11px;
+      color: var(--amber-dim);
+      letter-spacing: 3px;
+      text-transform: uppercase;
+      margin-bottom: 6px;
+      animation: flicker 8s infinite;
+    }
+
+    .logo-title {
+      font-size: clamp(32px, 8vw, 52px);
+      font-weight: 700;
+      letter-spacing: -1px;
+      color: var(--amber);
+      text-shadow: 0 0 30px rgba(255,179,71,0.4), 0 0 60px rgba(255,179,71,0.15);
+      line-height: 1;
+    }
+
+    .logo-title span {
+      color: var(--text-dim);
+      font-weight: 300;
+    }
+
+    .logo-sub {
+      font-size: 13px;
+      color: var(--text-dim);
+      letter-spacing: 2px;
+      margin-top: 8px;
+      font-weight: 300;
+    }
+
+    .header-line {
+      width: 100%;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, var(--amber-dim), transparent);
+      margin-top: 20px;
+      opacity: 0.4;
+    }
+
+    /* ── INPUT SECTION ── */
+    .input-section {
+      padding: 24px 0 16px;
+    }
+
+    .input-label {
+      font-size: 11px;
+      letter-spacing: 3px;
+      color: var(--amber-dim);
+      text-transform: uppercase;
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .input-label::before {
+      content: '>';
+      color: var(--amber);
+      font-family: 'Share Tech Mono', monospace;
+      animation: blink 1.2s step-end infinite;
+    }
+
+    .input-wrap {
+      position: relative;
+    }
+
+    textarea {
+      width: 100%;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      color: var(--text);
+      font-family: 'Rajdhani', sans-serif;
+      font-size: 18px;
+      font-weight: 400;
+      padding: 16px 18px;
+      resize: none;
+      outline: none;
+      line-height: 1.5;
+      min-height: 80px;
+      transition: border-color 0.2s, box-shadow 0.2s;
+      caret-color: var(--amber);
+    }
+
+    textarea::placeholder {
+      color: var(--text-dim);
+      opacity: 0.5;
+    }
+
+    textarea:focus {
+      border-color: var(--amber-dim);
+      box-shadow: 0 0 0 1px var(--amber-dim), 0 0 20px var(--amber-glow);
+    }
+
+    .char-count {
+      position: absolute;
+      bottom: 10px;
+      right: 14px;
+      font-size: 11px;
+      font-family: 'Share Tech Mono', monospace;
+      color: var(--text-dim);
+      opacity: 0.5;
+    }
+
+    /* ── GENERATE BUTTON ── */
+    .btn-generate {
+      width: 100%;
+      margin-top: 14px;
+      padding: 18px;
+      background: transparent;
+      border: 1px solid var(--amber-dim);
+      border-radius: 4px;
+      color: var(--amber);
+      font-family: 'Rajdhani', sans-serif;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 4px;
+      text-transform: uppercase;
+      cursor: pointer;
+      position: relative;
+      overflow: hidden;
+      transition: all 0.2s;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .btn-generate::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(90deg, transparent 0%, var(--amber-glow) 50%, transparent 100%);
+      transform: translateX(-100%);
+      transition: transform 0.4s ease;
+    }
+
+    .btn-generate:hover::before,
+    .btn-generate:active::before {
+      transform: translateX(100%);
+    }
+
+    .btn-generate:hover, .btn-generate:active {
+      background: var(--amber-glow2);
+      box-shadow: 0 0 20px var(--amber-glow), inset 0 0 20px var(--amber-glow2);
+      border-color: var(--amber);
+    }
+
+    .btn-generate:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .btn-generate .btn-inner {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      position: relative;
+      z-index: 1;
+    }
+
+    .btn-icon { font-size: 18px; }
+
+    /* ── LOADING ── */
+    .loading-state {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      padding: 40px 0;
+      gap: 20px;
+    }
+
+    .loading-state.active { display: flex; }
+
+    .loading-bars {
+      display: flex;
+      gap: 5px;
+      align-items: flex-end;
+    }
+
+    .loading-bars span {
+      width: 4px;
+      background: var(--amber);
+      border-radius: 2px;
+      animation: bar-bounce 0.8s ease-in-out infinite;
+      box-shadow: 0 0 8px var(--amber);
+    }
+
+    .loading-bars span:nth-child(1) { height: 16px; animation-delay: 0s; }
+    .loading-bars span:nth-child(2) { height: 28px; animation-delay: 0.1s; }
+    .loading-bars span:nth-child(3) { height: 20px; animation-delay: 0.2s; }
+    .loading-bars span:nth-child(4) { height: 32px; animation-delay: 0.3s; }
+    .loading-bars span:nth-child(5) { height: 22px; animation-delay: 0.4s; }
+    .loading-bars span:nth-child(6) { height: 16px; animation-delay: 0.5s; }
+
+    .loading-text {
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 12px;
+      color: var(--amber-dim);
+      letter-spacing: 2px;
+      animation: loading-dots 1.5s infinite;
+    }
+
+    /* ── OUTPUT SECTION ── */
+    .output-section {
+      display: none;
+      flex-direction: column;
+      gap: 0;
+      margin-bottom: 32px;
+    }
+
+    .output-section.visible { display: flex; }
+
+    .output-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-bottom: none;
+      border-radius: 4px 4px 0 0;
+    }
+
+    .output-title {
+      font-size: 11px;
+      letter-spacing: 3px;
+      color: var(--amber-dim);
+      text-transform: uppercase;
+      font-family: 'Share Tech Mono', monospace;
+    }
+
+    .output-actions {
+      display: flex;
+      gap: 8px;
+    }
+
+    .btn-action {
+      background: transparent;
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      color: var(--text-dim);
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 11px;
+      letter-spacing: 1px;
+      padding: 6px 12px;
+      cursor: pointer;
+      transition: all 0.2s;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .btn-action:hover, .btn-action:active {
+      border-color: var(--amber-dim);
+      color: var(--amber);
+    }
+
+    .btn-action.copied {
+      border-color: var(--green);
+      color: var(--green);
+    }
+
+    .output-art-wrap {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 0 0 4px 4px;
+      overflow: auto;
+      -webkit-overflow-scrolling: touch;
+      position: relative;
+    }
+
+    .output-art-wrap::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(ellipse at center, transparent 60%, rgba(0,0,0,0.4) 100%);
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    pre {
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 11px;
+      line-height: 1.3;
+      color: var(--amber);
+      padding: 20px;
+      white-space: pre;
+      min-width: max-content;
+      text-shadow: 0 0 8px rgba(255,179,71,0.3);
+    }
+
+    /* Pinch zoom container */
+    .zoom-wrap {
+      touch-action: pan-x pan-y;
+      cursor: grab;
+    }
+
+    .zoom-wrap:active { cursor: grabbing; }
+
+    /* ── EXAMPLES ── */
+    .examples {
+      padding: 8px 0 24px;
+    }
+
+    .examples-label {
+      font-size: 11px;
+      letter-spacing: 3px;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      margin-bottom: 12px;
+    }
+
+    .examples-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .chip {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 7px 14px;
+      font-size: 13px;
+      color: var(--text-dim);
+      cursor: pointer;
+      transition: all 0.15s;
+      font-family: 'Rajdhani', sans-serif;
+      font-weight: 400;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .chip:hover, .chip:active {
+      border-color: var(--amber-dim);
+      color: var(--amber);
+      background: var(--amber-glow2);
+    }
+
+    /* ── ERROR ── */
+    .error-msg {
+      display: none;
+      align-items: center;
+      gap: 10px;
+      padding: 14px 16px;
+      background: rgba(255, 63, 63, 0.05);
+      border: 1px solid rgba(255, 63, 63, 0.3);
+      border-radius: 4px;
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 12px;
+      color: var(--red);
+      margin-bottom: 16px;
+    }
+
+    .error-msg.visible { display: flex; }
+
+    /* ── FOOTER ── */
+    footer {
+      margin-top: auto;
+      padding: 20px 0;
+      text-align: center;
+      font-size: 11px;
+      font-family: 'Share Tech Mono', monospace;
+      color: var(--text-dim);
+      opacity: 0.3;
+      letter-spacing: 1px;
+    }
+
+    /* ── ANIMATIONS ── */
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0; }
+    }
+
+    @keyframes flicker {
+      0%, 95%, 100% { opacity: 1; }
+      96% { opacity: 0.7; }
+      97% { opacity: 1; }
+      98% { opacity: 0.5; }
+      99% { opacity: 1; }
+    }
+
+    @keyframes bar-bounce {
+      0%, 100% { transform: scaleY(0.4); opacity: 0.5; }
+      50% { transform: scaleY(1); opacity: 1; }
+    }
+
+    @keyframes loading-dots {
+      0%, 100% { content: 'RENDERING ART...'; }
+    }
+
+    @keyframes art-in {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .art-enter { animation: art-in 0.4s ease forwards; }
+
+    /* Install banner */
+    .install-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      margin-bottom: 16px;
+      gap: 12px;
+    }
+
+    .install-banner.visible { display: flex; }
+    .install-banner p { font-size: 13px; color: var(--text-dim); flex: 1; }
+    .install-banner p strong { color: var(--amber); }
+
+    .btn-install {
+      background: var(--amber-glow);
+      border: 1px solid var(--amber-dim);
+      border-radius: 3px;
+      color: var(--amber);
+      font-family: 'Rajdhani', sans-serif;
+      font-size: 13px;
+      font-weight: 700;
+      padding: 8px 16px;
+      cursor: pointer;
+      white-space: nowrap;
+      letter-spacing: 1px;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .btn-dismiss {
+      background: none;
+      border: none;
+      color: var(--text-dim);
+      cursor: pointer;
+      font-size: 18px;
+      padding: 4px;
+      line-height: 1;
+      -webkit-tap-highlight-color: transparent;
+    }
+  </style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="logo-mark">// terminal art studio</div>
+    <h1 class="logo-title">ASCII <span>Artisan</span></h1>
+    <p class="logo-sub">Describe anything. Get ASCII art.</p>
+    <div class="header-line"></div>
+  </header>
+
+  <div class="install-banner" id="installBanner">
+    <p><strong>Install App</strong> — add to home screen for the full experience</p>
+    <button class="btn-install" id="btnInstall">Install</button>
+    <button class="btn-dismiss" id="btnDismiss">✕</button>
+  </div>
+
+  <section class="input-section">
+    <div class="input-label">Enter prompt</div>
+    <div class="input-wrap">
+      <textarea
+        id="promptInput"
+        rows="3"
+        maxlength="300"
+        placeholder="a wise owl perched on a branch at night..."
+        autocomplete="off"
+        autocorrect="off"
+        spellcheck="false"
+      ></textarea>
+      <span class="char-count" id="charCount">0/300</span>
+    </div>
+    <button class="btn-generate" id="btnGenerate">
+      <div class="btn-inner">
+        <span class="btn-icon">✦</span>
+        <span>Generate Art</span>
+      </div>
+    </button>
+  </section>
+
+  <div class="error-msg" id="errorMsg">
+    <span>⚠</span>
+    <span id="errorText">Something went wrong. Please try again.</span>
+  </div>
+
+  <div class="loading-state" id="loadingState">
+    <div class="loading-bars">
+      <span></span><span></span><span></span><span></span><span></span><span></span>
+    </div>
+    <div class="loading-text">RENDERING ART...</div>
+  </div>
+
+  <section class="output-section" id="outputSection">
+    <div class="output-header">
+      <span class="output-title" id="outputTitle">output.txt</span>
+      <div class="output-actions">
+        <button class="btn-action" id="btnCopy">COPY</button>
+        <button class="btn-action" id="btnClear">CLEAR</button>
+      </div>
+    </div>
+    <div class="output-art-wrap">
+      <div class="zoom-wrap" id="zoomWrap">
+        <pre id="artOutput"></pre>
+      </div>
+    </div>
+  </section>
+
+  <div class="examples">
+    <div class="examples-label">Try these</div>
+    <div class="examples-chips" id="examplesChips"></div>
+  </div>
+
+  <footer>ASCII ARTISAN · POWERED BY CLAUDE AI</footer>
+</div>
+
+<script>
+  const EXAMPLES = [
+    "a dragon breathing fire",
+    "a rocket launching into space",
+    "a skull with roses",
+    "an ancient castle on a hill",
+    "a samurai warrior",
+    "a hot air balloon",
+    "a wolf howling at the moon",
+    "a phoenix rising",
+    "a submarine underwater",
+    "a chess knight piece",
+  ];
+
+  // ── Paste your free Gemini API key from aistudio.google.com ──
+  const GEMINI_API_KEY = 'YOUR_GEMINI_API_KEY_HERE';
+  const GEMINI_MODEL = 'gemini-2.5-flash';
+  const API_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${GEMINI_API_KEY}`;
+
+  const SYSTEM_PROMPT = `You are an ASCII art generator. When given a subject or description, you output ONLY ASCII art — nothing else. No explanations, no titles, no code fences, no markdown, no commentary. Just the raw ASCII art characters.
+
+Your art should be:
+- Large and detailed (at least 25-40 lines tall)
+- Use characters like: $ . : ! ~ ^ * # @ | / \\ - _ + = ( ) [ ] { } < > and space
+- Highly expressive and recognizable
+- Made to look impressive and professional
+- The full width should not exceed 65 characters
+
+Output ONLY the ASCII art. Nothing before it, nothing after it.`;
+
+  // ── Elements ──
+  const promptInput = document.getElementById('promptInput');
+  const charCount = document.getElementById('charCount');
+  const btnGenerate = document.getElementById('btnGenerate');
+  const loadingState = document.getElementById('loadingState');
+  const outputSection = document.getElementById('outputSection');
+  const outputTitle = document.getElementById('outputTitle');
+  const artOutput = document.getElementById('artOutput');
+  const btnCopy = document.getElementById('btnCopy');
+  const btnClear = document.getElementById('btnClear');
+  const errorMsg = document.getElementById('errorMsg');
+  const errorText = document.getElementById('errorText');
+  const examplesChips = document.getElementById('examplesChips');
+
+  // ── Examples ──
+  const shuffled = EXAMPLES.sort(() => Math.random() - 0.5).slice(0, 6);
+  shuffled.forEach(ex => {
+    const chip = document.createElement('button');
+    chip.className = 'chip';
+    chip.textContent = ex;
+    chip.addEventListener('click', () => {
+      promptInput.value = ex;
+      charCount.textContent = `${ex.length}/300`;
+      promptInput.focus();
+    });
+    examplesChips.appendChild(chip);
+  });
+
+  // ── Char count ──
+  promptInput.addEventListener('input', () => {
+    charCount.textContent = `${promptInput.value.length}/300`;
+  });
+
+  // ── Generate ──
+  btnGenerate.addEventListener('click', generate);
+  promptInput.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) generate();
+  });
+
+  async function generate() {
+    const prompt = promptInput.value.trim();
+    if (!prompt) {
+      promptInput.focus();
+      return;
+    }
+
+    // Reset UI
+    errorMsg.classList.remove('visible');
+    outputSection.classList.remove('visible');
+    loadingState.classList.add('active');
+    btnGenerate.disabled = true;
+
+    try {
+      if (GEMINI_API_KEY === 'YOUR_GEMINI_API_KEY_HERE') {
+        throw new Error('Add your free Gemini API key first! Get one at aistudio.google.com → Get API Key');
+      }
+
+      const response = await fetch(API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig: { maxOutputTokens: 2048, temperature: 0.7 }
+        })
+      });
+
+      if (!response.ok) {
+        const err = await response.json().catch(() => ({}));
+        throw new Error(err.error?.message || `API error ${response.status}`);
+      }
+
+      const data = await response.json();
+      const art = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+
+      if (!art.trim()) throw new Error('No art was generated. Try a different prompt.');
+
+      // Show output
+      artOutput.textContent = art;
+      outputTitle.textContent = prompt.slice(0, 30) + (prompt.length > 30 ? '...' : '');
+      outputSection.classList.add('visible');
+      artOutput.classList.remove('art-enter');
+      void artOutput.offsetWidth;
+      artOutput.classList.add('art-enter');
+
+      // Save to cache
+      try {
+        localStorage.setItem('last_art', art);
+        localStorage.setItem('last_prompt', prompt);
+      } catch(e) {}
+
+      // Scroll to output
+      setTimeout(() => outputSection.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
+
+    } catch (err) {
+      errorText.textContent = err.message || 'Something went wrong. Please try again.';
+      errorMsg.classList.add('visible');
+    } finally {
+      loadingState.classList.remove('active');
+      btnGenerate.disabled = false;
+    }
+  }
+
+  // ── Copy ──
+  btnCopy.addEventListener('click', async () => {
+    const text = artOutput.textContent;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    btnCopy.textContent = '✓ COPIED';
+    btnCopy.classList.add('copied');
+    setTimeout(() => { btnCopy.textContent = 'COPY'; btnCopy.classList.remove('copied'); }, 2000);
+  });
+
+  // ── Clear ──
+  btnClear.addEventListener('click', () => {
+    outputSection.classList.remove('visible');
+    artOutput.textContent = '';
+  });
+
+  // ── Load cached art on startup ──
+  try {
+    const cachedArt = localStorage.getItem('last_art');
+    const cachedPrompt = localStorage.getItem('last_prompt');
+    if (cachedArt) {
+      artOutput.textContent = cachedArt;
+      outputTitle.textContent = (cachedPrompt || 'cached').slice(0, 30);
+      outputSection.classList.add('visible');
+      if (cachedPrompt) promptInput.value = cachedPrompt;
+      charCount.textContent = `${promptInput.value.length}/300`;
+    }
+  } catch(e) {}
+
+  // ── PWA Install ──
+  let deferredPrompt = null;
+  const installBanner = document.getElementById('installBanner');
+  const btnInstall = document.getElementById('btnInstall');
+  const btnDismiss = document.getElementById('btnDismiss');
+
+  window.addEventListener('beforeinstallprompt', e => {
+    e.preventDefault();
+    deferredPrompt = e;
+    installBanner.classList.add('visible');
+  });
+
+  btnInstall.addEventListener('click', async () => {
+    if (!deferredPrompt) return;
+    deferredPrompt.prompt();
+    const { outcome } = await deferredPrompt.userChoice;
+    deferredPrompt = null;
+    installBanner.classList.remove('visible');
+  });
+
+  btnDismiss.addEventListener('click', () => {
+    installBanner.classList.remove('visible');
+  });
+
+  // ── Touch pinch-zoom on art ──
+  const zoomWrap = document.getElementById('zoomWrap');
+  let scale = 1, startDist = 0, startScale = 1;
+
+  zoomWrap.addEventListener('touchstart', e => {
+    if (e.touches.length === 2) {
+      startDist = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+      startScale = scale;
+    }
+  }, { passive: true });
+
+  zoomWrap.addEventListener('touchmove', e => {
+    if (e.touches.length === 2) {
+      const dist = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+      scale = Math.min(3, Math.max(0.5, startScale * (dist / startDist)));
+      artOutput.style.transform = `scale(${scale})`;
+      artOutput.style.transformOrigin = 'top left';
+    }
+  }, { passive: true });
+
+  // ── Service Worker ──
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+</script>
+</body>
+</html>
